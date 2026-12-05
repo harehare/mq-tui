@@ -625,12 +625,12 @@ mod tests {
         });
         assert!(TreeItem::has_children(&emphasis_with_content));
 
-        let link_with_content = Node::Link(Link {
+        let link_with_content = Node::Link(Box::new(Link {
             url: Url::new("https://example.com".to_string()),
             title: None,
             values: vec![create_test_text()],
             position: None,
-        });
+        }));
         assert!(TreeItem::has_children(&link_with_content));
 
         let delete_with_content = Node::Delete(Delete {
@@ -644,11 +644,11 @@ mod tests {
         });
         assert!(TreeItem::has_children(&fragment_with_content));
 
-        let footnote_with_content = Node::Footnote(Footnote {
+        let footnote_with_content = Node::Footnote(Box::new(Footnote {
             ident: "note1".to_string(),
             values: vec![create_test_text()],
             position: None,
-        });
+        }));
         assert!(TreeItem::has_children(&footnote_with_content));
 
         let table_row_with_cells = Node::TableRow(TableRow {
@@ -670,20 +670,20 @@ mod tests {
         });
         assert!(TreeItem::has_children(&table_cell_with_content));
 
-        let mdx_flow_with_children = Node::MdxJsxFlowElement(MdxJsxFlowElement {
+        let mdx_flow_with_children = Node::MdxJsxFlowElement(Box::new(MdxJsxFlowElement {
             name: Some("div".into()),
             attributes: vec![],
             children: vec![create_test_text()],
             position: None,
-        });
+        }));
         assert!(TreeItem::has_children(&mdx_flow_with_children));
 
-        let mdx_text_with_children = Node::MdxJsxTextElement(MdxJsxTextElement {
+        let mdx_text_with_children = Node::MdxJsxTextElement(Box::new(MdxJsxTextElement {
             name: Some("span".into()),
             attributes: vec![],
             children: vec![create_test_text()],
             position: None,
-        });
+        }));
         assert!(TreeItem::has_children(&mdx_text_with_children));
 
         // Test nodes that don't have children
@@ -709,29 +709,29 @@ mod tests {
         });
         assert!(!TreeItem::has_children(&empty_blockquote));
 
-        let code = Node::Code(Code {
+        let code = Node::Code(Box::new(Code {
             lang: Some("rust".to_string()),
             value: "fn main() {}".to_string(),
             position: None,
             meta: None,
             fence: false,
-        });
+        }));
         assert!(!TreeItem::has_children(&code));
 
-        let image = Node::Image(Image {
+        let image = Node::Image(Box::new(Image {
             url: "image.jpg".to_string(),
             alt: "Alt text".to_string(),
             title: None,
             position: None,
-        });
+        }));
         assert!(!TreeItem::has_children(&image));
 
-        let empty_mdx_flow = Node::MdxJsxFlowElement(MdxJsxFlowElement {
+        let empty_mdx_flow = Node::MdxJsxFlowElement(Box::new(MdxJsxFlowElement {
             name: Some("div".into()),
             attributes: vec![],
             children: vec![],
             position: None,
-        });
+        }));
         assert!(!TreeItem::has_children(&empty_mdx_flow));
 
         let empty = Node::Empty;
@@ -802,22 +802,22 @@ mod tests {
         );
 
         // Test code block
-        let code = Node::Code(Code {
+        let code = Node::Code(Box::new(Code {
             lang: Some("rust".to_string()),
             value: "fn main() {}".to_string(),
             position: None,
             meta: None,
             fence: false,
-        });
+        }));
         assert_eq!(TreeItem::create_display_text(&code), "Code Block (rust)");
 
-        let code_no_lang = Node::Code(Code {
+        let code_no_lang = Node::Code(Box::new(Code {
             lang: None,
             value: "some code".to_string(),
             position: None,
             meta: None,
             fence: false,
-        });
+        }));
         assert_eq!(
             TreeItem::create_display_text(&code_no_lang),
             "Code Block (text)"
@@ -845,7 +845,7 @@ mod tests {
         assert_eq!(TreeItem::create_display_text(&emphasis), "Emphasis");
 
         // Test link
-        let link = Node::Link(Link {
+        let link = Node::Link(Box::new(Link {
             url: Url::new("https://example.com".to_string()),
             title: None,
             values: vec![Node::Text(Text {
@@ -853,16 +853,16 @@ mod tests {
                 position: None,
             })],
             position: None,
-        });
+        }));
         assert_eq!(TreeItem::create_display_text(&link), "Link: Example Link");
 
         // Test image
-        let image = Node::Image(Image {
+        let image = Node::Image(Box::new(Image {
             url: "image.jpg".to_string(),
             alt: "Alt text".to_string(),
             title: None,
             position: None,
-        });
+        }));
         assert_eq!(TreeItem::create_display_text(&image), "Image: Alt text");
 
         // Test horizontal rule
@@ -955,85 +955,85 @@ mod tests {
         assert_eq!(TreeItem::create_display_text(&fragment), "Fragment");
 
         // Test Footnote
-        let footnote = Node::Footnote(Footnote {
+        let footnote = Node::Footnote(Box::new(Footnote {
             ident: "note1".to_string(),
             values: vec![],
             position: None,
-        });
+        }));
         assert_eq!(TreeItem::create_display_text(&footnote), "Footnote");
 
         // Test FootnoteRef
-        let footnote_ref = Node::FootnoteRef(FootnoteRef {
+        let footnote_ref = Node::FootnoteRef(Box::new(FootnoteRef {
             ident: "note1".to_string(),
             label: Some("note1".to_string()),
             position: None,
-        });
+        }));
         assert_eq!(
             TreeItem::create_display_text(&footnote_ref),
             "Footnote Ref: note1"
         );
 
         // Test Definition
-        let definition = Node::Definition(Definition {
+        let definition = Node::Definition(Box::new(Definition {
             ident: "def1".to_string(),
             label: Some("def1".to_string()),
             url: Url::new("url".to_string()),
             title: None,
             position: None,
-        });
+        }));
         assert_eq!(
             TreeItem::create_display_text(&definition),
             "Definition: def1"
         );
 
         // Test ImageRef
-        let image_ref = Node::ImageRef(ImageRef {
+        let image_ref = Node::ImageRef(Box::new(ImageRef {
             ident: "img1".to_string(),
             label: Some("img1".to_string()),
             alt: "alt".to_string(),
             position: None,
-        });
+        }));
         assert_eq!(TreeItem::create_display_text(&image_ref), "Image Ref: img1");
 
         // Test LinkRef
-        let link_ref = Node::LinkRef(LinkRef {
+        let link_ref = Node::LinkRef(Box::new(LinkRef {
             ident: "link1".to_string(),
             label: Some("link1".to_string()),
             values: vec![],
             position: None,
-        });
+        }));
         assert_eq!(TreeItem::create_display_text(&link_ref), "Link Ref: link1");
 
         // Test MDX JSX Flow Element
-        let mdx_flow = Node::MdxJsxFlowElement(MdxJsxFlowElement {
+        let mdx_flow = Node::MdxJsxFlowElement(Box::new(MdxJsxFlowElement {
             name: Some("div".into()),
             attributes: vec![],
             children: vec![],
             position: None,
-        });
+        }));
         assert_eq!(
             TreeItem::create_display_text(&mdx_flow),
             "MDX JSX Element: div"
         );
 
-        let mdx_flow_no_name = Node::MdxJsxFlowElement(MdxJsxFlowElement {
+        let mdx_flow_no_name = Node::MdxJsxFlowElement(Box::new(MdxJsxFlowElement {
             name: None,
             attributes: vec![],
             children: vec![],
             position: None,
-        });
+        }));
         assert_eq!(
             TreeItem::create_display_text(&mdx_flow_no_name),
             "MDX JSX Element: element"
         );
 
         // Test MDX JSX Text Element
-        let mdx_text = Node::MdxJsxTextElement(MdxJsxTextElement {
+        let mdx_text = Node::MdxJsxTextElement(Box::new(MdxJsxTextElement {
             name: Some("span".to_string().into()),
             attributes: vec![],
             children: vec![],
             position: None,
-        });
+        }));
         assert_eq!(
             TreeItem::create_display_text(&mdx_text),
             "MDX JSX Text: span"
@@ -1104,12 +1104,12 @@ mod tests {
         assert_eq!(emphasis_children.len(), 1);
 
         // Test link with content
-        let link = Node::Link(Link {
+        let link = Node::Link(Box::new(Link {
             url: Url::new("https://example.com".to_string()),
             title: None,
             values: vec![create_test_text()],
             position: None,
-        });
+        }));
         let link_item = TreeItem::new(link, 0, 0);
         let link_children = link_item.get_children();
         assert_eq!(link_children.len(), 1);
@@ -1132,11 +1132,11 @@ mod tests {
         assert_eq!(fragment_children.len(), 2);
 
         // Test footnote with content
-        let footnote = Node::Footnote(Footnote {
+        let footnote = Node::Footnote(Box::new(Footnote {
             ident: "note1".to_string(),
             values: vec![create_test_text()],
             position: None,
-        });
+        }));
         let footnote_item = TreeItem::new(footnote, 0, 0);
         let footnote_children = footnote_item.get_children();
         assert_eq!(footnote_children.len(), 1);
@@ -1167,23 +1167,23 @@ mod tests {
         assert_eq!(table_cell_children.len(), 1);
 
         // Test MDX JSX Flow Element with children
-        let mdx_flow = Node::MdxJsxFlowElement(MdxJsxFlowElement {
+        let mdx_flow = Node::MdxJsxFlowElement(Box::new(MdxJsxFlowElement {
             name: Some("div".into()),
             attributes: vec![],
             children: vec![create_test_text()],
             position: None,
-        });
+        }));
         let mdx_flow_item = TreeItem::new(mdx_flow, 0, 0);
         let mdx_flow_children = mdx_flow_item.get_children();
         assert_eq!(mdx_flow_children.len(), 1);
 
         // Test MDX JSX Text Element with children
-        let mdx_text = Node::MdxJsxTextElement(MdxJsxTextElement {
+        let mdx_text = Node::MdxJsxTextElement(Box::new(MdxJsxTextElement {
             name: Some("span".to_string().into()),
             attributes: vec![],
             children: vec![create_test_text()],
             position: None,
-        });
+        }));
         let mdx_text_item = TreeItem::new(mdx_text, 0, 0);
         let mdx_text_children = mdx_text_item.get_children();
         assert_eq!(mdx_text_children.len(), 1);
@@ -1194,23 +1194,23 @@ mod tests {
         let text_children = text_item.get_children();
         assert!(text_children.is_empty());
 
-        let code = Node::Code(Code {
+        let code = Node::Code(Box::new(Code {
             lang: Some("rust".to_string()),
             value: "fn main() {}".to_string(),
             position: None,
             meta: None,
             fence: false,
-        });
+        }));
         let code_item = TreeItem::new(code, 0, 0);
         let code_children = code_item.get_children();
         assert!(code_children.is_empty());
 
-        let image = Node::Image(Image {
+        let image = Node::Image(Box::new(Image {
             url: "image.jpg".to_string(),
             alt: "Alt text".to_string(),
             title: None,
             position: None,
-        });
+        }));
         let image_item = TreeItem::new(image, 0, 0);
         let image_children = image_item.get_children();
         assert!(image_children.is_empty());

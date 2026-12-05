@@ -1411,13 +1411,13 @@ mod tests {
                 value: "Test paragraph content".to_string(),
                 position: None,
             }),
-            mq_markdown::Node::Code(mq_markdown::Code {
+            mq_markdown::Node::Code(Box::new(mq_markdown::Code {
                 meta: None,
                 fence: true,
                 lang: Some("rust".to_string()),
                 value: "fn main() {}".to_string(),
                 position: None,
-            }),
+            })),
         ];
         app.set_results(results);
         app.set_last_exec_time(Duration::from_millis(150));
