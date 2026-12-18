@@ -3,7 +3,7 @@
 //! `notify` crate, instead of polling files on a timer.
 
 use notify_debouncer_mini::{
-    DebounceEventResult, Debouncer, new_debouncer,
+    DebounceEventResult, Debouncer, DebouncedEventBatch, new_debouncer,
     notify::{RecommendedWatcher, RecursiveMode},
 };
 use std::{
@@ -22,6 +22,7 @@ pub struct FileWatcher {
     debouncer: Debouncer<RecommendedWatcher>,
     receiver: Receiver<DebounceEventResult>,
     watched_dirs: HashSet<PathBuf>,
+    watched_files: HashSet<PathBuf>,
 }
 
 impl FileWatcher {
@@ -32,12 +33,14 @@ impl FileWatcher {
             debouncer,
             receiver: rx,
             watched_dirs: HashSet::new(),
+            watched_files: HashSet::new(),
         })
     }
 
     /// Start watching `path` for changes. No-op if its parent directory is
     /// already watched.
     pub fn watch_file(&mut self, path: &Path) {
+        self.watched_files.insert(path.to_path_buf());
         let dir = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -57,8 +60,15 @@ impl FileWatcher {
     pub fn drain_changed_paths(&self) -> Vec<PathBuf> {
         let mut paths = Vec::new();
         while let Ok(result) = self.receiver.try_recv() {
-            if let Ok(events) = result {
-                paths.extend(events.into_iter().map(|event| event.path));
+            match result {
+                Ok(DebouncedEventBatch::Events(events)) => {
+                    paths.extend(events.into_iter().map(|event| event.path));
+                }
+                // Events were missed: treat every watched file as changed.
+                Ok(DebouncedEventBatch::Rescan) => {
+                    paths.extend(self.watched_files.iter().cloned());
+                }
+                Ok(_) | Err(_) => {}
             }
         }
         paths
