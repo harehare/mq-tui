@@ -1403,11 +1403,13 @@ mod tests {
                 depth: mq_markdown::HeadingDepth::H1,
                 position: None,
                 values: vec![mq_markdown::Node::Text(mq_markdown::Text {
+                    escaped: false,
                     value: "Test Heading".to_string(),
                     position: None,
                 })],
             }),
             mq_markdown::Node::Text(mq_markdown::Text {
+                escaped: false,
                 value: "Test paragraph content".to_string(),
                 position: None,
             }),
@@ -1579,6 +1581,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(20, 24)).unwrap();
         let mut app = App::new("".to_string());
         app.set_results(vec![mq_markdown::Node::Text(mq_markdown::Text {
+            escaped: false,
             value: "This line is much longer than the twenty column width of the terminal"
                 .to_string(),
             position: None,

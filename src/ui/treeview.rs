@@ -495,6 +495,7 @@ mod tests {
         Node::Heading(Heading {
             depth: mq_markdown::HeadingDepth::H1,
             values: vec![Node::Text(Text {
+                escaped: false,
                 value: "Test Heading".to_string(),
                 position: None,
             })],
@@ -504,6 +505,7 @@ mod tests {
 
     fn create_test_text() -> Node {
         Node::Text(Text {
+            escaped: false,
             value: "Test text content".to_string(),
             position: None,
         })
@@ -760,6 +762,7 @@ mod tests {
 
         // Test long text (truncation)
         let long_text = Node::Text(Text {
+            escaped: false,
             value: "This is a very long text that should be truncated when displayed".to_string(),
             position: None,
         });
@@ -849,6 +852,7 @@ mod tests {
             url: Url::new("https://example.com".to_string()),
             title: None,
             values: vec![Node::Text(Text {
+                escaped: false,
                 value: "Example Link".to_string(),
                 position: None,
             })],
