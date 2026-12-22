@@ -1,5 +1,7 @@
 use arboard::Clipboard;
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind};
+use crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind,
+};
 use miette::IntoDiagnostic;
 use mq_help::BUILTIN_DOC;
 use mq_lang::Engine;
@@ -17,12 +19,13 @@ use std::{
 
 use crate::{
     config::{Config, ThemeName},
-    event::{EventHandler, EventHandlerExt},
     theme::Theme,
     ui::{draw_ui, preview, treeview::TreeView},
     util,
     watcher::{self, FileWatcher},
 };
+
+const WATCH_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -640,30 +643,53 @@ impl App {
 
     pub fn run(&mut self) -> miette::Result<()> {
         let mut terminal = util::setup_terminal()?;
-        let events = EventHandler::new(Duration::from_millis(100));
 
         self.exec_query();
+        let mut needs_redraw = true;
 
         while !self.should_quit {
-            self.draw(&mut terminal)?;
+            if needs_redraw {
+                self.draw(&mut terminal)?;
+                needs_redraw = false;
+            }
 
-            if let Some(event) = events.next()? {
+            if let Some(event) = self.wait_for_event()? {
                 self.handle_event(event)?;
+                needs_redraw = true;
             }
 
             // Check if we should execute a pending query (debounce)
             if self.query_pending && self.last_exec.elapsed() >= self.debounce_duration {
                 self.exec_query();
+                needs_redraw = true;
             }
 
-            // Cheap, non-blocking: just drains any pending OS file system
-            // notifications, no polling involved.
-            self.check_for_file_changes();
+            needs_redraw |= self.check_for_file_changes();
         }
 
         util::restore_terminal()?;
 
         Ok(())
+    }
+
+    /// Block until a terminal event arrives or the next timed job is due.
+    fn wait_for_event(&self) -> miette::Result<Option<Event>> {
+        if let Some(timeout) = self.wait_timeout()
+            && !event::poll(timeout).into_diagnostic()?
+        {
+            return Ok(None);
+        }
+        event::read().map(Some).into_diagnostic()
+    }
+
+    /// How long the main loop may sleep; `None` means until the next event.
+    fn wait_timeout(&self) -> Option<Duration> {
+        let debounce = self.query_pending.then(|| {
+            self.debounce_duration
+                .saturating_sub(self.last_exec.elapsed())
+        });
+        let watch = self.file_watcher.is_some().then_some(WATCH_INTERVAL);
+        debounce.into_iter().chain(watch).min()
     }
 
     /// Enable or disable watching opened files for changes on disk. Uses the
@@ -702,13 +728,14 @@ impl App {
 
     /// Reload any document whose source file was reported as changed by the
     /// file watcher, re-running the current query if anything changed.
-    fn check_for_file_changes(&mut self) {
+    /// Returns whether any document was reloaded.
+    fn check_for_file_changes(&mut self) -> bool {
         let Some(watcher) = &self.file_watcher else {
-            return;
+            return false;
         };
         let changed_paths = watcher.drain_changed_paths();
         if changed_paths.is_empty() {
-            return;
+            return false;
         }
 
         let mut changed = false;
@@ -736,6 +763,7 @@ impl App {
                 self.init_tree_view();
             }
         }
+        changed
     }
 
     fn draw(&self, terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> miette::Result<()> {
@@ -4095,5 +4123,25 @@ mod tests {
                 assert_eq!(doc.node_start_line(idx), expected, "node {idx}");
             }
         }
+    }
+
+    #[test]
+    fn test_wait_timeout() {
+        let mut app = App::new("# Test".to_string());
+        assert_eq!(app.wait_timeout(), None);
+
+        app.set_watch(true);
+        assert_eq!(app.wait_timeout(), Some(WATCH_INTERVAL));
+
+        app.set_watch(false);
+        app.query_pending = true;
+        app.last_exec = Instant::now();
+        assert!(
+            app.wait_timeout()
+                .is_some_and(|t| t <= app.debounce_duration)
+        );
+
+        app.last_exec = Instant::now() - app.debounce_duration;
+        assert_eq!(app.wait_timeout(), Some(Duration::ZERO));
     }
 }

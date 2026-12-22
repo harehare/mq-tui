@@ -1,6 +1,5 @@
 mod app;
 mod config;
-mod event;
 mod favorites;
 mod theme;
 mod ui;
