@@ -2,7 +2,7 @@ use mq_markdown::Node;
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, ListState},
 };
@@ -392,9 +392,7 @@ impl TreeView {
                     let line = Line::from(vec![Span::styled(
                         tree_item.display_text.clone(),
                         if i == self.selected_index {
-                            Style::default()
-                                .fg(theme.selection_fg)
-                                .bg(theme.selection_bg)
+                            theme.selection_style(theme.selection_bg)
                         } else {
                             Style::default()
                                 .fg(theme.header)
@@ -437,16 +435,14 @@ impl TreeView {
                 let is_match =
                     !self.matched_nodes.is_empty() && self.matched_nodes.contains(&tree_item.node);
                 let style = if i == self.selected_index {
-                    Style::default()
-                        .fg(theme.selection_fg)
-                        .bg(theme.selection_bg)
+                    theme.selection_style(theme.selection_bg)
                 } else if is_match {
                     Style::default()
                         .fg(theme.match_fg)
                         .bg(theme.match_bg)
                         .add_modifier(Modifier::BOLD)
                 } else {
-                    Self::get_node_style(&tree_item.node)
+                    Self::get_node_style(&tree_item.node, theme)
                 };
                 let lines: Vec<Line> = crate::ui::wrap_to_width(&full_content, wrap_width)
                     .into_iter()
@@ -467,21 +463,21 @@ impl TreeView {
         frame.render_stateful_widget(list, area, &mut state);
     }
 
-    fn get_node_style(node: &Node) -> Style {
+    fn get_node_style(node: &Node, theme: &Theme) -> Style {
         match node {
             Node::Heading(_) => Style::default()
-                .fg(Color::Blue)
+                .fg(theme.header)
                 .add_modifier(Modifier::BOLD),
-            Node::List(_) => Style::default().fg(Color::Green),
-            Node::Code(_) | Node::CodeInline(_) => Style::default().fg(Color::Cyan),
-            Node::Link(_) | Node::LinkRef(_) => Style::default().fg(Color::Magenta),
+            Node::List(_) => Style::default().fg(theme.success),
+            Node::Code(_) | Node::CodeInline(_) => Style::default().fg(theme.code_fg),
+            Node::Link(_) | Node::LinkRef(_) => Style::default().fg(theme.function),
             Node::Strong(_) => Style::default().add_modifier(Modifier::BOLD),
             Node::Emphasis(_) => Style::default().add_modifier(Modifier::ITALIC),
-            Node::Image(_) | Node::ImageRef(_) => Style::default().fg(Color::Yellow),
-            Node::Math(_) | Node::MathInline(_) => Style::default().fg(Color::Red),
-            Node::Blockquote(_) => Style::default().fg(Color::LightBlue),
-            Node::HorizontalRule(_) => Style::default().fg(Color::DarkGray),
-            _ => Style::default().fg(Color::Gray),
+            Node::Image(_) | Node::ImageRef(_) => Style::default().fg(theme.accent),
+            Node::Math(_) | Node::MathInline(_) => Style::default().fg(theme.error),
+            Node::Blockquote(_) => Style::default().fg(theme.muted),
+            Node::HorizontalRule(_) => Style::default().fg(theme.comment),
+            _ => Style::default().fg(theme.accent),
         }
     }
 }

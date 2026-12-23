@@ -39,6 +39,14 @@ struct Cli {
     no_hints: bool,
 }
 
+fn apply_theme_override(app: &mut App, theme: Option<ThemeName>, no_color: bool) {
+    if let Some(theme) = theme {
+        app.set_theme_name(theme);
+    } else if no_color {
+        app.set_no_color(true);
+    }
+}
+
 /// Rejects invalid UTF-8 instead of lossy decoding, so content is never silently altered.
 fn decode_utf8(bytes: Vec<u8>, source: &str) -> miette::Result<String> {
     String::from_utf8(bytes).map_err(|err| {
@@ -89,9 +97,7 @@ fn main() -> miette::Result<()> {
     if cli.watch {
         app.set_watch(true);
     }
-    if let Some(theme) = cli.theme {
-        app.set_theme_name(theme);
-    }
+    apply_theme_override(&mut app, cli.theme, std::env::var_os("NO_COLOR").is_some());
     if cli.no_hints {
         app.set_show_hint_bar(false);
     }
@@ -99,4 +105,30 @@ fn main() -> miette::Result<()> {
     app.run()?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::style::Color;
+
+    #[test]
+    fn test_ansi_is_a_cli_theme() {
+        let cli = Cli::try_parse_from(["mq_tui", "--theme", "ansi"]).unwrap();
+        assert_eq!(cli.theme, Some(ThemeName::Ansi));
+    }
+
+    #[test]
+    fn test_no_color_applies_without_an_explicit_theme() {
+        let mut app = App::new("# Test".to_string());
+        apply_theme_override(&mut app, None, true);
+        assert_eq!(app.theme().accent, Color::Reset);
+    }
+
+    #[test]
+    fn test_explicit_theme_overrides_no_color() {
+        let mut app = App::new("# Test".to_string());
+        apply_theme_override(&mut app, Some(ThemeName::Ansi), true);
+        assert_eq!(app.theme().accent, Color::Yellow);
+    }
 }

@@ -5,7 +5,7 @@ use ratatui::{
     Frame,
     buffer::CellDiffOption,
     layout::{Alignment, Constraint, Direction, Layout, Margin, Position, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
         Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Scrollbar,
@@ -140,7 +140,7 @@ pub fn draw_ui(frame: &mut Frame, app: &App) {
     if app.mode() != Mode::Query
         && let Some(error) = app.error_msg()
     {
-        draw_error_popup(frame, error);
+        draw_error_popup(frame, error, &app.theme());
     }
 
     if app.mode() == Mode::Query {
@@ -225,9 +225,8 @@ fn draw_command_palette(frame: &mut Frame, app: &App) {
         .enumerate()
         .map(|(i, action)| {
             let style = if i == selected {
-                Style::default()
-                    .fg(theme.selection_fg)
-                    .bg(theme.selection_bg)
+                theme
+                    .selection_style(theme.selection_bg)
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(theme.selector)
@@ -267,9 +266,8 @@ fn draw_tab_bar(frame: &mut Frame, app: &App, area: Rect) {
         )
         .select(app.active_doc_index())
         .highlight_style(
-            Style::default()
-                .fg(theme.selection_fg)
-                .bg(theme.accent)
+            theme
+                .selection_style(theme.accent)
                 .add_modifier(Modifier::BOLD),
         )
         .divider(Span::raw(" | "));
@@ -353,9 +351,7 @@ fn draw_favorites_list(frame: &mut Frame, app: &App, area: Rect) {
         .map(|(i, saved)| {
             let is_selected = i == app.favorites_selected();
             let style = if is_selected {
-                Style::default()
-                    .fg(theme.selection_fg)
-                    .bg(theme.selection_bg)
+                theme.selection_style(theme.selection_bg)
             } else {
                 Style::default()
             };
@@ -537,7 +533,9 @@ fn draw_query_input(frame: &mut Frame, app: &App, area: Rect) {
         query_block = query_block.title_bottom(
             Line::from(Span::styled(
                 error.to_string(),
-                Style::default().fg(Color::Red),
+                Style::default()
+                    .fg(theme.error)
+                    .add_modifier(Modifier::UNDERLINED),
             ))
             .alignment(Alignment::Left),
         );
@@ -548,7 +546,7 @@ fn draw_query_input(frame: &mut Frame, app: &App, area: Rect) {
         vec![Span::styled(
             app.query().to_string(),
             Style::default()
-                .fg(Color::Red)
+                .fg(theme.error)
                 .add_modifier(Modifier::UNDERLINED),
         )]
     } else {
@@ -603,9 +601,8 @@ fn draw_completions_popup(frame: &mut Frame, app: &App, header_area: Rect) {
         .enumerate()
         .map(|(i, (name, description))| {
             let style = if i == selected {
-                Style::default()
-                    .fg(theme.selection_fg)
-                    .bg(theme.accent)
+                theme
+                    .selection_style(theme.accent)
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(theme.selector)
@@ -704,9 +701,7 @@ fn draw_results_list(frame: &mut Frame, app: &App, area: Rect) {
                 .collect();
 
             ListItem::new(lines).style(if is_selected {
-                Style::default()
-                    .fg(theme.selection_fg)
-                    .bg(theme.selection_bg)
+                theme.selection_style(theme.selection_bg)
             } else {
                 Style::default()
             })
@@ -1024,121 +1019,128 @@ fn max_line_width(lines: &[Line]) -> u16 {
         .unwrap_or(0) as u16
 }
 
+fn help_key_style(theme: &Theme) -> Style {
+    Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::BOLD)
+}
+
 fn draw_help_screen(frame: &mut Frame, app: &App) {
     let area = frame.area();
+    let theme = app.theme();
 
     let help_block = Block::default()
         .title("Keyboard Controls")
         .borders(Borders::ALL)
         .border_type(BorderType::Plain)
-        .style(Style::default().bg(Color::Black));
+        .style(Style::default().bg(theme.code_bg));
 
     let left_column = vec![
         Line::from(vec![Span::styled(
             "Navigation",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme.success)
                 .add_modifier(Modifier::UNDERLINED),
         )]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("Up/k", Style::default().fg(Color::Yellow)),
+            Span::styled("Up/k", help_key_style(&theme)),
             Span::raw(" - Move up"),
         ]),
         Line::from(vec![
-            Span::styled("Down/j", Style::default().fg(Color::Yellow)),
+            Span::styled("Down/j", help_key_style(&theme)),
             Span::raw(" - Move down"),
         ]),
         Line::from(vec![
-            Span::styled("g", Style::default().fg(Color::Yellow)),
+            Span::styled("g", help_key_style(&theme)),
             Span::raw(" - Jump to first result"),
         ]),
         Line::from(vec![
-            Span::styled("G", Style::default().fg(Color::Yellow)),
+            Span::styled("G", help_key_style(&theme)),
             Span::raw(" - Jump to last result"),
         ]),
         Line::from(vec![
-            Span::styled("PgUp", Style::default().fg(Color::Yellow)),
+            Span::styled("PgUp", help_key_style(&theme)),
             Span::raw(" - Page up"),
         ]),
         Line::from(vec![
-            Span::styled("PgDn", Style::default().fg(Color::Yellow)),
+            Span::styled("PgDn", help_key_style(&theme)),
             Span::raw(" - Page down"),
         ]),
         Line::from(""),
         Line::from(vec![Span::styled(
             "Query Mode",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme.success)
                 .add_modifier(Modifier::UNDERLINED),
         )]),
         Line::from(""),
         Line::from(vec![
-            Span::styled(":", Style::default().fg(Color::Yellow)),
+            Span::styled(":", help_key_style(&theme)),
             Span::raw(" - Enter query mode"),
         ]),
         Line::from(vec![
-            Span::styled("Enter", Style::default().fg(Color::Yellow)),
+            Span::styled("Enter", help_key_style(&theme)),
             Span::raw(" - Execute query"),
         ]),
         Line::from(vec![
-            Span::styled("Esc", Style::default().fg(Color::Yellow)),
+            Span::styled("Esc", help_key_style(&theme)),
             Span::raw(" - Exit query mode"),
         ]),
         Line::from(vec![
-            Span::styled("Up/Down", Style::default().fg(Color::Yellow)),
+            Span::styled("Up/Down", help_key_style(&theme)),
             Span::raw(" - Select completion (or navigate query history)"),
         ]),
         Line::from(vec![
-            Span::styled("Tab/Shift+Tab", Style::default().fg(Color::Yellow)),
+            Span::styled("Tab/Shift+Tab", help_key_style(&theme)),
             Span::raw(" - Cycle completion suggestions"),
         ]),
         Line::from(""),
         Line::from(vec![Span::styled(
             "Search",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme.success)
                 .add_modifier(Modifier::UNDERLINED),
         )]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("/", Style::default().fg(Color::Yellow)),
+            Span::styled("/", help_key_style(&theme)),
             Span::raw(" - Search within results or tree"),
         ]),
         Line::from(vec![
-            Span::styled("Enter", Style::default().fg(Color::Yellow)),
+            Span::styled("Enter", help_key_style(&theme)),
             Span::raw(" - Confirm search"),
         ]),
         Line::from(vec![
-            Span::styled("Esc", Style::default().fg(Color::Yellow)),
+            Span::styled("Esc", help_key_style(&theme)),
             Span::raw(" - Cancel search"),
         ]),
         Line::from(vec![
-            Span::styled("n/N", Style::default().fg(Color::Yellow)),
+            Span::styled("n/N", help_key_style(&theme)),
             Span::raw(" - Repeat search forward/backward"),
         ]),
         Line::from(""),
         Line::from(vec![Span::styled(
             "Favorite Queries",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme.success)
                 .add_modifier(Modifier::UNDERLINED),
         )]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("S", Style::default().fg(Color::Yellow)),
+            Span::styled("S", help_key_style(&theme)),
             Span::raw(" - Save current query"),
         ]),
         Line::from(vec![
-            Span::styled("F", Style::default().fg(Color::Yellow)),
+            Span::styled("F", help_key_style(&theme)),
             Span::raw(" - Browse saved queries"),
         ]),
         Line::from(vec![
-            Span::styled("Enter", Style::default().fg(Color::Yellow)),
+            Span::styled("Enter", help_key_style(&theme)),
             Span::raw(" - Run selected query"),
         ]),
         Line::from(vec![
-            Span::styled("d", Style::default().fg(Color::Yellow)),
+            Span::styled("d", help_key_style(&theme)),
             Span::raw(" - Delete selected query"),
         ]),
     ];
@@ -1147,132 +1149,132 @@ fn draw_help_screen(frame: &mut Frame, app: &App) {
         Line::from(vec![Span::styled(
             "Other Commands",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme.success)
                 .add_modifier(Modifier::UNDERLINED),
         )]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("y", Style::default().fg(Color::Yellow)),
+            Span::styled("y", help_key_style(&theme)),
             Span::raw(" - Copy result to clipboard"),
         ]),
         Line::from(vec![
-            Span::styled("Y", Style::default().fg(Color::Yellow)),
+            Span::styled("Y", help_key_style(&theme)),
             Span::raw(" - Copy selected row to clipboard"),
         ]),
         Line::from(vec![
-            Span::styled("q/Esc", Style::default().fg(Color::Yellow)),
+            Span::styled("q/Esc", help_key_style(&theme)),
             Span::raw(" - Quit application"),
         ]),
         Line::from(vec![
-            Span::styled("?", Style::default().fg(Color::Yellow)),
+            Span::styled("?", help_key_style(&theme)),
             Span::raw(" - Show this help"),
         ]),
         Line::from(vec![
-            Span::styled("Ctrl+l", Style::default().fg(Color::Yellow)),
+            Span::styled("Ctrl+l", help_key_style(&theme)),
             Span::raw(" - Clear query"),
         ]),
         Line::from(vec![
-            Span::styled("Ctrl+k", Style::default().fg(Color::Yellow)),
+            Span::styled("Ctrl+k", help_key_style(&theme)),
             Span::raw(" - Open command palette"),
         ]),
         Line::from(vec![
-            Span::styled("</>", Style::default().fg(Color::Yellow)),
+            Span::styled("</>", help_key_style(&theme)),
             Span::raw(" - Resize sidebar/preview split"),
         ]),
         Line::from(""),
         Line::from(vec![Span::styled(
             "Tabs / Files",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme.success)
                 .add_modifier(Modifier::UNDERLINED),
         )]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("Left/Right", Style::default().fg(Color::Yellow)),
+            Span::styled("Left/Right", help_key_style(&theme)),
             Span::raw(" - Switch tabs"),
         ]),
         Line::from(vec![
-            Span::styled("Tab/Shift+Tab", Style::default().fg(Color::Yellow)),
+            Span::styled("Tab/Shift+Tab", help_key_style(&theme)),
             Span::raw(" - Switch tabs"),
         ]),
         Line::from(vec![
-            Span::styled("o", Style::default().fg(Color::Yellow)),
+            Span::styled("o", help_key_style(&theme)),
             Span::raw(" - Open a file as a new tab"),
         ]),
         Line::from(""),
         Line::from(vec![Span::styled(
             "Tree View Mode",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme.success)
                 .add_modifier(Modifier::UNDERLINED),
         )]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("t", Style::default().fg(Color::Yellow)),
+            Span::styled("t", help_key_style(&theme)),
             Span::raw(" - Toggle tree view"),
         ]),
         Line::from(vec![
-            Span::styled("s", Style::default().fg(Color::Yellow)),
+            Span::styled("s", help_key_style(&theme)),
             Span::raw(" - Toggle sidebar (headers)"),
         ]),
         Line::from(vec![
-            Span::styled("Up/k", Style::default().fg(Color::Yellow)),
+            Span::styled("Up/k", help_key_style(&theme)),
             Span::raw(" - Move up in tree"),
         ]),
         Line::from(vec![
-            Span::styled("Down/j", Style::default().fg(Color::Yellow)),
+            Span::styled("Down/j", help_key_style(&theme)),
             Span::raw(" - Move down in tree"),
         ]),
         Line::from(vec![
-            Span::styled("g", Style::default().fg(Color::Yellow)),
+            Span::styled("g", help_key_style(&theme)),
             Span::raw(" - Jump to first node"),
         ]),
         Line::from(vec![
-            Span::styled("G", Style::default().fg(Color::Yellow)),
+            Span::styled("G", help_key_style(&theme)),
             Span::raw(" - Jump to last node"),
         ]),
         Line::from(vec![
-            Span::styled("Enter/Space", Style::default().fg(Color::Yellow)),
+            Span::styled("Enter/Space", help_key_style(&theme)),
             Span::raw(" - Expand/collapse node"),
         ]),
         Line::from(vec![
-            Span::styled("Esc", Style::default().fg(Color::Yellow)),
+            Span::styled("Esc", help_key_style(&theme)),
             Span::raw(" - Exit tree view"),
         ]),
         Line::from(""),
         Line::from(vec![Span::styled(
             "Preview Mode",
             Style::default()
-                .fg(Color::Green)
+                .fg(theme.success)
                 .add_modifier(Modifier::UNDERLINED),
         )]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("p", Style::default().fg(Color::Yellow)),
+            Span::styled("p", help_key_style(&theme)),
             Span::raw(" - Toggle rendered preview"),
         ]),
         Line::from(vec![
-            Span::styled("Up/k Down/j", Style::default().fg(Color::Yellow)),
+            Span::styled("Up/k Down/j", help_key_style(&theme)),
             Span::raw(" - Scroll preview"),
         ]),
         Line::from(vec![
-            Span::styled("u/d", Style::default().fg(Color::Yellow)),
+            Span::styled("u/d", help_key_style(&theme)),
             Span::raw(" - Scroll half-page up/down"),
         ]),
         Line::from(vec![
-            Span::styled("b/f/Space", Style::default().fg(Color::Yellow)),
+            Span::styled("b/f/Space", help_key_style(&theme)),
             Span::raw(" - Scroll full page up/down"),
         ]),
         Line::from(vec![
-            Span::styled("g/G", Style::default().fg(Color::Yellow)),
+            Span::styled("g/G", help_key_style(&theme)),
             Span::raw(" - Jump to top/bottom"),
         ]),
         Line::from(vec![
-            Span::styled("s", Style::default().fg(Color::Yellow)),
+            Span::styled("s", help_key_style(&theme)),
             Span::raw(" - Toggle split with raw source"),
         ]),
         Line::from(vec![
-            Span::styled("Esc/p", Style::default().fg(Color::Yellow)),
+            Span::styled("Esc/p", help_key_style(&theme)),
             Span::raw(" - Exit preview"),
         ]),
     ];
@@ -1323,12 +1325,12 @@ fn draw_help_screen(frame: &mut Frame, app: &App) {
         1,
     );
     frame.render_widget(
-        Paragraph::new(footer).style(Style::default().fg(Color::DarkGray)),
+        Paragraph::new(footer).style(Style::default().fg(theme.muted)),
         footer_area,
     );
 }
 
-fn draw_error_popup(frame: &mut Frame, error: &str) {
+fn draw_error_popup(frame: &mut Frame, error: &str, theme: &Theme) {
     let frame_size = frame.area();
 
     let width = frame_size.width.clamp(20, 60);
@@ -1341,14 +1343,21 @@ fn draw_error_popup(frame: &mut Frame, error: &str) {
 
     frame.render_widget(Clear, popup_area);
 
-    let error_block = Block::default()
-        .title("Error")
-        .borders(Borders::ALL)
-        .style(Style::default().bg(Color::Red).fg(Color::White));
+    let error_block = Block::default().title("Error").borders(Borders::ALL).style(
+        Style::default()
+            .bg(theme.error_bg)
+            .fg(theme.selection_fg)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let error_text = Paragraph::new(error)
         .wrap(Wrap { trim: true })
-        .style(Style::default().bg(Color::Red).fg(Color::White))
+        .style(
+            Style::default()
+                .bg(theme.error_bg)
+                .fg(theme.selection_fg)
+                .add_modifier(Modifier::BOLD),
+        )
         .block(error_block);
 
     frame.render_widget(error_text, popup_area);
@@ -1710,13 +1719,31 @@ mod tests {
     }
 
     #[test]
+    fn test_no_color_help_screen_does_not_set_colors() {
+        let mut app = create_test_app();
+        app.set_no_color(true);
+        let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+
+        terminal
+            .draw(|frame| {
+                draw_help_screen(frame, &app);
+            })
+            .unwrap();
+
+        for cell in terminal.backend().buffer().content() {
+            assert_eq!(cell.fg, ratatui::style::Color::Reset);
+            assert_eq!(cell.bg, ratatui::style::Color::Reset);
+        }
+    }
+
+    #[test]
     fn test_draw_error_popup_content() {
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         let error_msg = "Test error message";
 
         terminal
             .draw(|frame| {
-                draw_error_popup(frame, error_msg);
+                draw_error_popup(frame, error_msg, &Theme::dark());
             })
             .unwrap();
 
@@ -1726,6 +1753,23 @@ mod tests {
 
         assert!(content.contains("Error"));
         assert!(content.contains(error_msg));
+    }
+
+    #[test]
+    fn test_no_color_error_popup_does_not_set_colors() {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let theme = Theme::no_color();
+
+        terminal
+            .draw(|frame| {
+                draw_error_popup(frame, "Test error message", &theme);
+            })
+            .unwrap();
+
+        for cell in terminal.backend().buffer().content() {
+            assert_eq!(cell.fg, ratatui::style::Color::Reset);
+            assert_eq!(cell.bg, ratatui::style::Color::Reset);
+        }
     }
 
     #[test]
