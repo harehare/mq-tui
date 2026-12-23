@@ -1,5 +1,5 @@
 use clap::Parser;
-use miette::{IntoDiagnostic, miette};
+use miette::{IntoDiagnostic, WrapErr, miette};
 use mq_tui::{App, ThemeName};
 use std::fs;
 use std::io::{self, IsTerminal, Read};
@@ -39,13 +39,28 @@ struct Cli {
     no_hints: bool,
 }
 
+/// Rejects invalid UTF-8 instead of lossy decoding, so content is never silently altered.
+fn decode_utf8(bytes: Vec<u8>, source: &str) -> miette::Result<String> {
+    String::from_utf8(bytes).map_err(|err| {
+        miette!(
+            help = "Convert the input to UTF-8 (e.g. with `iconv`) and try again.",
+            "{source} is not valid UTF-8 (invalid byte at offset {})",
+            err.utf8_error().valid_up_to()
+        )
+    })
+}
+
 fn main() -> miette::Result<()> {
     let cli = Cli::parse();
 
     let mut app = if !cli.file_paths.is_empty() {
         let mut files = Vec::with_capacity(cli.file_paths.len());
         for file_path in &cli.file_paths {
-            let content = fs::read_to_string(file_path).into_diagnostic()?;
+            let source = format!("'{}'", file_path.display());
+            let bytes = fs::read(file_path)
+                .into_diagnostic()
+                .wrap_err_with(|| format!("Could not read {source}"))?;
+            let content = decode_utf8(bytes, &source)?;
             let filename = file_path
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -58,8 +73,12 @@ fn main() -> miette::Result<()> {
         if cli.watch {
             return Err(miette!("--watch cannot be used when reading from stdin"));
         }
-        let mut content = String::new();
-        io::stdin().read_to_string(&mut content).into_diagnostic()?;
+        let mut bytes = Vec::new();
+        io::stdin()
+            .read_to_end(&mut bytes)
+            .into_diagnostic()
+            .wrap_err("Could not read stdin")?;
+        let content = decode_utf8(bytes, "stdin")?;
         App::with_file(content, "stdin".to_string())
     } else {
         return Err(miette!(

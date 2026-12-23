@@ -739,6 +739,7 @@ impl App {
         }
 
         let mut changed = false;
+        let mut reload_error = None;
         for doc in self.documents.iter_mut() {
             let Some(path) = doc.path.clone() else {
                 continue;
@@ -749,11 +750,17 @@ impl App {
             {
                 continue;
             }
-            if let Ok(content) = std::fs::read_to_string(&path)
-                && content != doc.content
-            {
-                doc.set_content(content);
-                changed = true;
+            match std::fs::read_to_string(&path) {
+                Ok(content) if content != doc.content => {
+                    doc.set_content(content);
+                    changed = true;
+                }
+                Ok(_) => {}
+                // Editors that save by renaming leave the path missing for a moment.
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => {
+                    reload_error = Some(format!("Could not reload '{}': {err}", path.display()));
+                }
             }
         }
 
@@ -763,7 +770,13 @@ impl App {
                 self.init_tree_view();
             }
         }
-        changed
+
+        // Set after `exec_query` so the query result doesn't hide it.
+        let failed = reload_error.is_some();
+        if failed {
+            self.transient_error = reload_error;
+        }
+        changed || failed
     }
 
     fn draw(&self, terminal: &mut Terminal<CrosstermBackend<Stdout>>) -> miette::Result<()> {
@@ -3626,6 +3639,41 @@ mod tests {
         assert_eq!(app.active_doc_content(), "# Original\n");
 
         std::fs::remove_file(&file_path).ok();
+    }
+
+    #[test]
+    fn test_watch_reports_invalid_utf8_and_keeps_content() {
+        let file_path = std::env::temp_dir().join(format!(
+            "mq_tui_watch_test_invalid_utf8_{}.md",
+            std::process::id()
+        ));
+        std::fs::write(&file_path, "# Original\n").unwrap();
+
+        let mut app = App::with_files_with_paths(vec![(
+            "# Original\n".to_string(),
+            "watch.md".to_string(),
+            file_path.clone(),
+        )]);
+        app.set_watch(true);
+
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::write(&file_path, b"\xff\xfe\n").unwrap();
+
+        let mut redraw = false;
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(50));
+            redraw |= app.check_for_file_changes();
+            if app.error_msg().is_some() {
+                break;
+            }
+        }
+
+        std::fs::remove_file(&file_path).ok();
+        let error = app.error_msg().expect("expected a reload error");
+        assert!(error.contains(&file_path.display().to_string()), "{error}");
+        assert!(error.contains("valid UTF-8"), "{error}");
+        assert!(redraw);
+        assert_eq!(app.active_doc_content(), "# Original\n");
     }
 
     fn key_press(code: KeyCode, modifiers: KeyModifiers) -> Event {
