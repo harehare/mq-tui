@@ -284,14 +284,14 @@ Press `Ctrl+K` from Normal mode to open a searchable list of app actions - handy
 # Show mode-specific key hints on the left side of the status line (default: true)
 show_hint_bar = true
 
-# Color theme: "dark" (default) or "light"
+# Color theme: "dark" (default), "light", or "ansi" (16 terminal colors)
 theme = "dark"
 
 # Enlarge H1/H2 in the preview on kitty (text sizing protocol; not inside tmux) (default: true)
 scale_headings = true
 ```
 
-`show_hint_bar` and `theme` can also be overridden for a single run with `--no-hints` and `--theme <dark|light>`, without touching the file.
+`show_hint_bar` and `theme` can also be overridden for a single run with `--no-hints` and `--theme <dark|light|ansi>`, without touching the file. When `NO_COLOR` is present and `--theme` is not given, `mq-tui` disables palette colors and keeps text modifiers such as bold and underline. An explicit `--theme` takes precedence over `NO_COLOR`.
 
 ## Related Projects
 

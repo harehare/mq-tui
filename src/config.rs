@@ -21,6 +21,7 @@ pub enum ThemeName {
     #[default]
     Dark,
     Light,
+    Ansi,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -116,5 +117,11 @@ mod tests {
 
         assert!(config.show_hint_bar);
         assert_eq!(config.theme, ThemeName::Light);
+    }
+
+    #[test]
+    fn test_ansi_theme_can_be_selected_in_config() {
+        let config: Config = toml::from_str("theme = \"ansi\"\n").unwrap();
+        assert_eq!(config.theme, ThemeName::Ansi);
     }
 }

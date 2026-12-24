@@ -304,7 +304,7 @@ fn callout_marker(rest: &str, theme: &Theme) -> Option<(&'static str, &'static s
         "[!TIP]" => Some(("Tip", "💡", theme.success)),
         "[!IMPORTANT]" => Some(("Important", "❗", theme.keyword)),
         "[!WARNING]" => Some(("Warning", "⚠", theme.accent)),
-        "[!CAUTION]" => Some(("Caution", "🛑", Color::Red)),
+        "[!CAUTION]" => Some(("Caution", "🛑", theme.error)),
         _ => None,
     }
 }

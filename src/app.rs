@@ -540,6 +540,8 @@ pub struct App {
     completion_cycle: Option<CompletionCycle>,
     /// Persisted UI settings (theme, hint bar visibility)
     config: Config,
+    /// Session-only override applied when NO_COLOR is set and no CLI theme wins.
+    no_color: bool,
     /// Split ratio (source pane percent) for the preview/source split view
     preview_split_percent: u16,
     sidebar_split_percent: u16,
@@ -625,6 +627,7 @@ impl App {
             preview_split: false,
             completion_cycle: None,
             config: crate::config::load(),
+            no_color: false,
             preview_split_percent: 50,
             sidebar_split_percent: 20,
             palette_query: String::new(),
@@ -1611,7 +1614,11 @@ impl App {
 
     /// The active color theme, derived from persisted config.
     pub fn theme(&self) -> Theme {
-        Theme::from_name(self.config.theme)
+        if self.no_color {
+            Theme::no_color()
+        } else {
+            Theme::from_name(self.config.theme)
+        }
     }
 
     pub fn theme_name(&self) -> ThemeName {
@@ -1621,6 +1628,18 @@ impl App {
     /// Session-only theme override (e.g. `--theme`); does not touch config.toml.
     pub fn set_theme_name(&mut self, name: ThemeName) {
         self.config.theme = name;
+        self.set_no_color(false);
+    }
+
+    /// Disable all palette colors for this session while keeping text modifiers.
+    pub fn set_no_color(&mut self, no_color: bool) {
+        if self.no_color == no_color {
+            return;
+        }
+        self.no_color = no_color;
+        for document in &mut self.documents {
+            document.preview_cache = RefCell::new(None);
+        }
     }
 
     /// Whether the persistent, mode-specific key-hint bar is shown above the status line.
@@ -4144,6 +4163,16 @@ mod tests {
         assert_eq!(app.theme_name(), ThemeName::Dark);
         app.set_theme_name(ThemeName::Light);
         assert_eq!(app.theme_name(), ThemeName::Light);
+    }
+
+    #[test]
+    fn test_no_color_override_clears_the_active_palette() {
+        let mut app = App::new("# Test".to_string());
+        app.set_no_color(true);
+        assert_eq!(app.theme().accent, ratatui::style::Color::Reset);
+
+        app.set_no_color(false);
+        assert_eq!(app.theme().accent, ratatui::style::Color::Yellow);
     }
 
     #[test]

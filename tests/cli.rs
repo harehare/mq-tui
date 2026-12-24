@@ -57,3 +57,12 @@ fn test_missing_file_is_reported_with_path() {
     assert!(!output.status.success());
     assert!(error.contains("no-such-file.md"), "{error}");
 }
+
+#[test]
+fn test_help_lists_the_ansi_theme() {
+    let output = command().arg("--help").output().unwrap();
+    let help = String::from_utf8_lossy(&output.stdout);
+
+    assert!(output.status.success());
+    assert!(help.contains("ansi"), "{help}");
+}
