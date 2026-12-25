@@ -936,18 +936,25 @@ fn draw_status_line(frame: &mut Frame, app: &App, area: Rect) {
     let watch_info = if app.watch() { "👀 watching | " } else { "" };
 
     let show_hints = app.show_hint_bar();
-    let status = format!(
-        "{}{}{} results | {:.2}ms{}",
-        watch_info,
-        doc_info,
-        results_count,
-        exec_time.as_secs_f64() * 1000.0,
-        if show_hints { "" } else { " | Press q to quit" }
-    );
+    let (status, status_color) = if let Some(message) = app.status_message() {
+        (message.to_string(), theme.success)
+    } else {
+        (
+            format!(
+                "{}{}{} results | {:.2}ms{}",
+                watch_info,
+                doc_info,
+                results_count,
+                exec_time.as_secs_f64() * 1000.0,
+                if show_hints { "" } else { " | Press q to quit" }
+            ),
+            theme.muted,
+        )
+    };
 
     if !show_hints {
         frame.render_widget(
-            Paragraph::new(status).style(Style::default().fg(theme.muted)),
+            Paragraph::new(status).style(Style::default().fg(status_color)),
             area,
         );
         return;
@@ -970,7 +977,7 @@ fn draw_status_line(frame: &mut Frame, app: &App, area: Rect) {
     );
     frame.render_widget(
         Paragraph::new(status)
-            .style(Style::default().fg(theme.muted))
+            .style(Style::default().fg(status_color))
             .alignment(Alignment::Right),
         chunks[1],
     );
@@ -1508,6 +1515,25 @@ mod tests {
                 .join("")
                 .contains("Keyboard Controls")
         );
+    }
+
+    #[test]
+    fn copy_confirmation_is_rendered_in_the_status_line() {
+        for show_hints in [true, false] {
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            let mut app = create_test_app();
+            app.set_show_hint_bar(show_hints);
+            app.set_status_message("Copied selected row".to_string());
+            terminal.draw(|frame| draw_ui(frame, &app)).unwrap();
+
+            let buffer = terminal.backend().buffer();
+            let status: String = buffer.content()[23 * 80..]
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(status.contains("Copied selected row"));
+            assert!(app.error_msg().is_none());
+        }
     }
 
     #[test]
