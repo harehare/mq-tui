@@ -26,6 +26,7 @@ use crate::{
 };
 
 const WATCH_INTERVAL: Duration = Duration::from_millis(100);
+const STATUS_MESSAGE_DURATION: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -480,6 +481,10 @@ pub struct App {
     should_quit: bool,
     /// Transient error message not tied to a specific document (e.g. clipboard failures)
     transient_error: Option<String>,
+    /// A short-lived message shown in the status line.
+    status_message: Option<(String, Instant)>,
+    /// Keep clipboard ownership alive on platforms that serve data from the app.
+    clipboard: Option<Clipboard>,
     /// Current app mode
     mode: Mode,
     /// History of executed queries
@@ -599,6 +604,8 @@ impl App {
             last_exec: Instant::now(),
             should_quit: false,
             transient_error: None,
+            status_message: None,
+            clipboard: None,
             mode: Mode::Normal,
             query_history: Vec::new(),
             history_position: None,
@@ -668,6 +675,7 @@ impl App {
             }
 
             needs_redraw |= self.check_for_file_changes();
+            needs_redraw |= self.expire_status_message();
         }
 
         util::restore_terminal()?;
@@ -692,7 +700,80 @@ impl App {
                 .saturating_sub(self.last_exec.elapsed())
         });
         let watch = self.file_watcher.is_some().then_some(WATCH_INTERVAL);
-        debounce.into_iter().chain(watch).min()
+        let status = self
+            .status_message
+            .as_ref()
+            .map(|(_, deadline)| deadline.saturating_duration_since(Instant::now()));
+        debounce.into_iter().chain(watch).chain(status).min()
+    }
+
+    fn expire_status_message(&mut self) -> bool {
+        if self
+            .status_message
+            .as_ref()
+            .is_some_and(|(_, deadline)| *deadline <= Instant::now())
+        {
+            self.status_message = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn set_status_message(&mut self, message: String) {
+        self.status_message = Some((message, Instant::now() + STATUS_MESSAGE_DURATION));
+    }
+
+    pub fn status_message(&self) -> Option<&str> {
+        self.status_message
+            .as_ref()
+            .map(|(message, _)| message.as_str())
+    }
+
+    fn finish_copy(&mut self, result: Result<(), &str>, confirmation: String) {
+        match result {
+            Ok(()) => {
+                self.transient_error = None;
+                self.set_status_message(confirmation);
+            }
+            Err(error) => {
+                self.status_message = None;
+                self.transient_error = Some(error.to_string());
+            }
+        }
+    }
+
+    fn copy_payload(&self, selected_only: bool) -> Option<(String, String)> {
+        let doc = self.active_doc();
+        if selected_only {
+            let text = doc.results.get(doc.selected_idx)?.to_string();
+            Some((text, "Copied selected row".to_string()))
+        } else if doc.results.is_empty() {
+            None
+        } else {
+            let text = Markdown::new(doc.results.clone()).to_string();
+            let lines = text.lines().count();
+            let noun = if lines == 1 { "line" } else { "lines" };
+            Some((text, format!("Copied {lines} {noun}")))
+        }
+    }
+
+    fn copy_results(&mut self, selected_only: bool) {
+        let Some((text, confirmation)) = self.copy_payload(selected_only) else {
+            return;
+        };
+        let result = (|| {
+            if self.clipboard.is_none() {
+                self.clipboard =
+                    Some(Clipboard::new().map_err(|_| "Error: Could not access clipboard")?);
+            }
+            self.clipboard
+                .as_mut()
+                .expect("clipboard was initialized")
+                .set_text(text)
+                .map_err(|_| "Error: Could not copy to clipboard")
+        })();
+        self.finish_copy(result, confirmation);
     }
 
     /// Enable or disable watching opened files for changes on disk. Uses the
@@ -979,38 +1060,8 @@ impl App {
                     self.cursor_position = 0;
                     self.exec_query();
                 }
-                (KeyCode::Char('y'), _) if !self.active_doc().results.is_empty() => {
-                    let result_text =
-                        mq_markdown::Markdown::new(self.active_doc().results.clone()).to_string();
-                    if let Ok(mut clipboard) = Clipboard::new() {
-                        if clipboard.set_text(result_text).is_ok() {
-                        } else {
-                            self.transient_error =
-                                Some("Error: Could not copy to clipboard".to_string());
-                        }
-                    } else {
-                        self.transient_error =
-                            Some("Error: Could not access clipboard".to_string());
-                    }
-                }
-                (KeyCode::Char('Y'), _) if !self.active_doc().results.is_empty() => {
-                    let current_text = self
-                        .active_doc()
-                        .results
-                        .get(self.active_doc().selected_idx)
-                        .map(|node| node.to_string())
-                        .unwrap_or_default();
-                    if let Ok(mut clipboard) = Clipboard::new() {
-                        if clipboard.set_text(current_text).is_ok() {
-                        } else {
-                            self.transient_error =
-                                Some("Error: Could not copy to clipboard".to_string());
-                        }
-                    } else {
-                        self.transient_error =
-                            Some("Error: Could not access clipboard".to_string());
-                    }
-                }
+                (KeyCode::Char('y'), _) => self.copy_results(false),
+                (KeyCode::Char('Y'), _) => self.copy_results(true),
                 _ => {}
             }
         }
@@ -2497,6 +2548,51 @@ mod tests {
 
     fn create_test_app_with_file() -> App {
         App::with_file("# Test\nSome content".to_string(), "test.md".to_string())
+    }
+
+    #[test]
+    fn copy_payload_uses_the_selected_row_or_all_results() {
+        let mut app = create_test_app();
+        assert!(app.copy_payload(false).is_none());
+        assert!(app.copy_payload(true).is_none());
+
+        app.set_results(vec![Node::from("first"), Node::from("second")]);
+        app.active_doc_mut().selected_idx = 1;
+        let (selected, confirmation) = app.copy_payload(true).unwrap();
+        assert_eq!(selected, "second");
+        assert_eq!(confirmation, "Copied selected row");
+
+        let (all, confirmation) = app.copy_payload(false).unwrap();
+        assert_eq!(all, Markdown::new(app.results().to_vec()).to_string());
+        assert_eq!(
+            confirmation,
+            format!("Copied {} lines", all.lines().count())
+        );
+
+        app.active_doc_mut().selected_idx = 2;
+        assert!(app.copy_payload(true).is_none());
+    }
+
+    #[test]
+    fn copy_feedback_expires_and_preserves_errors() {
+        let mut app = create_test_app();
+        app.finish_copy(Ok(()), "Copied selected row".to_string());
+        assert_eq!(app.status_message(), Some("Copied selected row"));
+        assert!(app.error_msg().is_none());
+        assert!(app.wait_timeout().is_some());
+        app.status_message.as_mut().unwrap().1 = Instant::now() + Duration::from_secs(60);
+        assert!(!app.expire_status_message());
+
+        app.status_message.as_mut().unwrap().1 = Instant::now() - Duration::from_millis(1);
+        assert!(app.expire_status_message());
+        assert!(app.status_message().is_none());
+
+        app.finish_copy(
+            Err("Error: Could not copy to clipboard"),
+            "Copied".to_string(),
+        );
+        assert!(app.status_message().is_none());
+        assert_eq!(app.error_msg(), Some("Error: Could not copy to clipboard"));
     }
 
     #[test]
