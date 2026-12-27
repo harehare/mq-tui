@@ -309,6 +309,8 @@ scale_headings = true
 
 Contributions are welcome! Please feel free to submit issues or pull requests.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and guidelines.
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
