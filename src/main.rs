@@ -6,19 +6,19 @@ use std::io::{self, IsTerminal, Read};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
-#[command(name = "mq_tui")]
+#[command(name = "mq-tui")]
 #[command(author = env!("CARGO_PKG_AUTHORS"))]
 #[command(version = env!("CARGO_PKG_VERSION"))]
 #[command(about = "TUI for mq, a jq-like Markdown processing tool", long_about = None)]
 #[command(after_help = "Examples:\n\n
     Open a Markdown file:\n
-    $ mq_tui README.md\n\n
+    $ mq-tui README.md\n\n
     Open multiple Markdown files as tabs:\n
-    $ mq_tui README.md CHANGELOG.md\n\n
+    $ mq-tui README.md CHANGELOG.md\n\n
     Watch a file and reload automatically when it changes:\n
-    $ mq_tui --watch README.md\n\n
+    $ mq-tui --watch README.md\n\n
     Read from stdin:\n
-    $ cat README.md | mq_tui\n\n
+    $ cat README.md | mq-tui\n\n
     Use with mq CLI:\n
     $ mq tui file.md")]
 struct Cli {
@@ -90,7 +90,7 @@ fn main() -> miette::Result<()> {
         App::with_file(content, "stdin".to_string())
     } else {
         return Err(miette!(
-            "No file path provided.\nUsage: mq_tui <FILE>...\nFor more information, try '--help'"
+            "No file path provided.\nUsage: mq-tui <FILE>...\nFor more information, try '--help'"
         ));
     };
 
@@ -110,11 +110,23 @@ fn main() -> miette::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
     use ratatui::style::Color;
 
     #[test]
+    fn test_help_uses_the_binary_name_and_mq_subcommand() {
+        let help = Cli::command().render_long_help().to_string();
+
+        assert!(help.contains("Usage: mq-tui "), "{help}");
+        assert!(help.contains("$ mq-tui README.md"), "{help}");
+        assert!(help.contains("$ cat README.md | mq-tui"), "{help}");
+        assert!(help.contains("$ mq tui file.md"), "{help}");
+        assert!(!help.contains("mq_tui"), "{help}");
+    }
+
+    #[test]
     fn test_ansi_is_a_cli_theme() {
-        let cli = Cli::try_parse_from(["mq_tui", "--theme", "ansi"]).unwrap();
+        let cli = Cli::try_parse_from(["mq-tui", "--theme", "ansi"]).unwrap();
         assert_eq!(cli.theme, Some(ThemeName::Ansi));
     }
 
