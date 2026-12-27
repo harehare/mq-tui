@@ -3,7 +3,7 @@
 //! `notify` crate, instead of polling files on a timer.
 
 use notify_debouncer_mini::{
-    DebounceEventResult, Debouncer, DebouncedEventBatch, new_debouncer,
+    DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer,
     notify::{RecommendedWatcher, RecursiveMode},
 };
 use std::{
