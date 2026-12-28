@@ -460,6 +460,19 @@ impl Document {
     }
 }
 
+/// Escape text for use inside a double-quoted mq string literal.
+fn escape_query_string(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '"' | '\\') || c.is_control() {
+            escaped.extend(c.escape_default());
+        } else {
+            escaped.push(c);
+        }
+    }
+    escaped
+}
+
 /// What the sidebar selection resolved to, used to update the active document's results.
 enum SidebarSelection {
     AllDocuments,
@@ -1805,7 +1818,8 @@ impl App {
                 let section_content = self.documents[active].extract_section_content(&heading);
                 self.query = format!(
                     r#"import "section" | nodes | section::split({}) | section::title_contains("{}") | section::collect()"#,
-                    heading.depth, value
+                    heading.depth,
+                    escape_query_string(&value)
                 );
                 self.documents[active].set_results(section_content);
                 self.documents[active].selected_idx = 0;
@@ -4233,6 +4247,37 @@ mod tests {
         app.set_cursor_position(5);
 
         assert_eq!(app.ghost_suffix(), None);
+    }
+
+    #[test]
+    fn test_sidebar_selection_escapes_heading_in_query() {
+        for (title, expected) in [
+            (
+                r#"Using "quotes" in titles"#,
+                r#"Using \"quotes\" in titles"#,
+            ),
+            (r"Path `C:\new\dir`", r"Path C:\\new\\dir"),
+            (r"Regex `\(a)`", r"Regex \\(a)"),
+            ("Tab `a\tb`", r"Tab a\tb"),
+            ("日本語 ⚠\u{fe0f}", "日本語 ⚠\u{fe0f}"),
+        ] {
+            let mut app = App::new(format!("# Other\n\nskip\n\n# {title}\n\nbody\n"));
+            app.handle_event(key(KeyCode::Char('s'))).unwrap();
+            app.handle_event(key(KeyCode::Down)).unwrap();
+            app.handle_event(key(KeyCode::Down)).unwrap();
+            assert!(
+                app.query().contains(&format!(r#"("{expected}")"#)),
+                "{}",
+                app.query()
+            );
+
+            app.exec_query();
+
+            assert_eq!(app.error_msg(), None, "{title}");
+            let results = Markdown::new(app.results().to_vec()).to_string();
+            assert!(results.contains("body"), "{title}: {results}");
+            assert!(!results.contains("skip"), "{title}: {results}");
+        }
     }
 
     #[test]
