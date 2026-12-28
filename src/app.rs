@@ -665,7 +665,7 @@ impl App {
     }
 
     pub fn run(&mut self) -> miette::Result<()> {
-        let mut terminal = util::setup_terminal()?;
+        let (mut terminal, _guard) = util::setup_terminal()?;
 
         self.exec_query();
         let mut needs_redraw = true;
@@ -690,8 +690,6 @@ impl App {
             needs_redraw |= self.check_for_file_changes();
             needs_redraw |= self.expire_status_message();
         }
-
-        util::restore_terminal()?;
 
         Ok(())
     }
