@@ -27,6 +27,7 @@ use crate::{
 
 const WATCH_INTERVAL: Duration = Duration::from_millis(100);
 const STATUS_MESSAGE_DURATION: Duration = Duration::from_secs(2);
+const CONFIG_WARNING_DURATION: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -609,6 +610,25 @@ impl App {
     }
 
     fn from_documents(documents: Vec<Document>) -> Self {
+        Self::with_settings(documents, crate::config::load(), crate::favorites::load())
+    }
+
+    fn with_settings(
+        documents: Vec<Document>,
+        config: Result<Config, String>,
+        saved_queries: Result<Vec<SavedQuery>, String>,
+    ) -> Self {
+        let warnings: Vec<&str> = [config.as_ref().err(), saved_queries.as_ref().err()]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        let status_message = (!warnings.is_empty()).then(|| {
+            (
+                warnings.join("; "),
+                Instant::now() + CONFIG_WARNING_DURATION,
+            )
+        });
         Self {
             documents,
             active_doc: 0,
@@ -617,7 +637,7 @@ impl App {
             last_exec: Instant::now(),
             should_quit: false,
             transient_error: None,
-            status_message: None,
+            status_message,
             clipboard: None,
             mode: Mode::Normal,
             query_history: Vec::new(),
@@ -642,11 +662,11 @@ impl App {
             last_search: None,
             save_query_name: String::new(),
             save_query_cursor: 0,
-            saved_queries: crate::favorites::load(),
+            saved_queries: saved_queries.unwrap_or_default(),
             favorites_selected: 0,
             preview_split: false,
             completion_cycle: None,
-            config: crate::config::load(),
+            config: config.unwrap_or_default(),
             no_color: false,
             preview_split_percent: 50,
             sidebar_split_percent: 20,
@@ -2605,6 +2625,28 @@ mod tests {
         );
         assert!(app.status_message().is_none());
         assert_eq!(app.error_msg(), Some("Error: Could not copy to clipboard"));
+    }
+
+    #[test]
+    fn test_unparseable_settings_show_a_warning_and_use_defaults() {
+        let documents = || vec![Document::new("# Test".to_string(), None)];
+
+        let mut app = App::with_settings(
+            documents(),
+            Err("config.toml: bad theme".to_string()),
+            Err("queries.toml: bad query".to_string()),
+        );
+        assert_eq!(
+            app.status_message(),
+            Some("config.toml: bad theme; queries.toml: bad query")
+        );
+        assert!(app.show_hint_bar());
+        assert!(app.saved_queries().is_empty());
+        app.status_message.as_mut().unwrap().1 = Instant::now();
+        assert!(app.expire_status_message());
+
+        let app = App::with_settings(documents(), Ok(Config::default()), Ok(Vec::new()));
+        assert!(app.status_message().is_none());
     }
 
     #[test]
