@@ -2,7 +2,8 @@
 //! directory so they can be reused across sessions.
 
 use crate::app::SavedQuery;
-use std::path::PathBuf;
+use crate::config::read_toml;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 struct FavoritesFile {
@@ -22,10 +23,10 @@ fn config_path() -> Option<PathBuf> {
     Some(dir.join("mq-tui").join("queries.toml"))
 }
 
-/// Load saved queries from disk, or an empty list if missing/unparseable.
-pub fn load() -> Vec<SavedQuery> {
+/// Load saved queries from disk, or an empty list if the file is missing.
+pub fn load() -> Result<Vec<SavedQuery>, String> {
     let Some(path) = config_path() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     load_from(&path)
 }
@@ -38,13 +39,8 @@ pub fn save(queries: &[SavedQuery]) -> std::io::Result<()> {
     save_to(&path, queries)
 }
 
-fn load_from(path: &PathBuf) -> Vec<SavedQuery> {
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    toml::from_str::<FavoritesFile>(&content)
-        .map(|f| f.query)
-        .unwrap_or_default()
+fn load_from(path: &Path) -> Result<Vec<SavedQuery>, String> {
+    read_toml::<FavoritesFile>(path).map(|file| file.query)
 }
 
 fn save_to(path: &PathBuf, queries: &[SavedQuery]) -> std::io::Result<()> {
@@ -102,7 +98,7 @@ mod tests {
         }];
 
         save_to(&path, &queries).unwrap();
-        let loaded = load_from(&path);
+        let loaded = load_from(&path).unwrap();
         std::fs::remove_file(&path).ok();
 
         assert_eq!(loaded.len(), 1);
@@ -113,6 +109,6 @@ mod tests {
     #[test]
     fn test_load_from_nonexistent_path_returns_empty() {
         let path = std::env::temp_dir().join("mq-tui-test-does-not-exist.toml");
-        assert!(load_from(&path).is_empty());
+        assert!(load_from(&path).unwrap().is_empty());
     }
 }
