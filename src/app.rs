@@ -461,6 +461,27 @@ impl Document {
     }
 }
 
+fn prev_char_boundary(text: &str, cursor: usize) -> usize {
+    text[..cursor]
+        .char_indices()
+        .next_back()
+        .map_or(0, |(idx, _)| idx)
+}
+
+fn next_char_boundary(text: &str, cursor: usize) -> usize {
+    text[cursor..]
+        .chars()
+        .next()
+        .map_or(cursor, |c| cursor + c.len_utf8())
+}
+
+/// Flattens pasted text for the single-line inputs. Terminals may send line breaks as `\r`.
+fn single_line(text: &str) -> String {
+    text.trim_matches(['\r', '\n'])
+        .replace("\r\n", " ")
+        .replace(|c: char| c.is_control(), " ")
+}
+
 /// Escape text for use inside a double-quoted mq string literal.
 fn escape_query_string(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -902,8 +923,16 @@ impl App {
     }
 
     pub fn handle_event(&mut self, event: Event) -> miette::Result<()> {
+        // The main loop redraws after every event; returning early keeps error messages visible.
+        if matches!(event, Event::Resize(..)) {
+            return Ok(());
+        }
         self.transient_error = None;
         self.active_doc_mut().error_msg = None;
+        if let Event::Paste(text) = event {
+            self.handle_paste(&text);
+            return Ok(());
+        }
         match self.mode {
             Mode::Normal => self.handle_normal_mode_event(event),
             Mode::Query => self.handle_query_mode_event(event),
@@ -915,6 +944,36 @@ impl App {
             Mode::SaveQuery => self.handle_save_query_mode_event(event),
             Mode::Favorites => self.handle_favorites_mode_event(event),
             Mode::CommandPalette => self.handle_command_palette_mode_event(event),
+        }
+    }
+
+    /// Inserts pasted text into the focused input; ignored in modes without one.
+    fn handle_paste(&mut self, text: &str) {
+        let text = single_line(text);
+        if text.is_empty() {
+            return;
+        }
+        let (input, cursor) = match self.mode {
+            Mode::Query => (&mut self.query, &mut self.cursor_position),
+            Mode::Search => (&mut self.search_query, &mut self.search_cursor),
+            Mode::OpenFile => (&mut self.open_file_path, &mut self.open_file_cursor),
+            Mode::SaveQuery => (&mut self.save_query_name, &mut self.save_query_cursor),
+            Mode::CommandPalette => (&mut self.palette_query, &mut self.palette_cursor),
+            Mode::Normal | Mode::Help | Mode::TreeView | Mode::Preview | Mode::Favorites => return,
+        };
+        input.insert_str(*cursor, &text);
+        *cursor += text.len();
+
+        match self.mode {
+            Mode::Query => {
+                self.completion_cycle = None;
+                self.history_position = None;
+                self.last_exec = Instant::now();
+                self.query_pending = true;
+            }
+            Mode::Search => self.apply_incremental_search(),
+            Mode::CommandPalette => self.palette_selected = 0,
+            _ => {}
         }
     }
 
@@ -1139,15 +1198,15 @@ impl App {
                     self.completion_cycle = None;
                     self.history_position = None;
                     self.query.insert(self.cursor_position, c);
-                    self.cursor_position += 1;
+                    self.cursor_position += c.len_utf8();
                     self.last_exec = Instant::now();
                     self.query_pending = true;
                 }
                 (KeyCode::Backspace, _) if self.cursor_position > 0 => {
                     self.completion_cycle = None;
                     self.history_position = None;
-                    self.query.remove(self.cursor_position - 1);
-                    self.cursor_position -= 1;
+                    self.cursor_position = prev_char_boundary(&self.query, self.cursor_position);
+                    self.query.remove(self.cursor_position);
                     self.last_exec = Instant::now();
                     self.query_pending = true;
                 }
@@ -1161,11 +1220,11 @@ impl App {
                 // Move cursor
                 (KeyCode::Left, _) if self.cursor_position > 0 => {
                     self.completion_cycle = None;
-                    self.cursor_position -= 1;
+                    self.cursor_position = prev_char_boundary(&self.query, self.cursor_position);
                 }
                 (KeyCode::Right, _) if self.cursor_position < self.query.len() => {
                     self.completion_cycle = None;
-                    self.cursor_position += 1;
+                    self.cursor_position = next_char_boundary(&self.query, self.cursor_position);
                 }
                 (KeyCode::Home, _) => {
                     self.completion_cycle = None;
@@ -1355,12 +1414,13 @@ impl App {
                 }
                 (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
                     self.palette_query.insert(self.palette_cursor, c);
-                    self.palette_cursor += 1;
+                    self.palette_cursor += c.len_utf8();
                     self.palette_selected = 0;
                 }
                 (KeyCode::Backspace, _) if self.palette_cursor > 0 => {
-                    self.palette_query.remove(self.palette_cursor - 1);
-                    self.palette_cursor -= 1;
+                    self.palette_cursor =
+                        prev_char_boundary(&self.palette_query, self.palette_cursor);
+                    self.palette_query.remove(self.palette_cursor);
                     self.palette_selected = 0;
                 }
                 (KeyCode::Delete, _) if self.palette_cursor < self.palette_query.len() => {
@@ -1368,10 +1428,12 @@ impl App {
                     self.palette_selected = 0;
                 }
                 (KeyCode::Left, _) if self.palette_cursor > 0 => {
-                    self.palette_cursor -= 1;
+                    self.palette_cursor =
+                        prev_char_boundary(&self.palette_query, self.palette_cursor);
                 }
                 (KeyCode::Right, _) if self.palette_cursor < self.palette_query.len() => {
-                    self.palette_cursor += 1;
+                    self.palette_cursor =
+                        next_char_boundary(&self.palette_query, self.palette_cursor);
                 }
                 (KeyCode::Home, _) => {
                     self.palette_cursor = 0;
@@ -1515,20 +1577,23 @@ impl App {
                 // Edit path
                 (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
                     self.open_file_path.insert(self.open_file_cursor, c);
-                    self.open_file_cursor += 1;
+                    self.open_file_cursor += c.len_utf8();
                 }
                 (KeyCode::Backspace, _) if self.open_file_cursor > 0 => {
-                    self.open_file_path.remove(self.open_file_cursor - 1);
-                    self.open_file_cursor -= 1;
+                    self.open_file_cursor =
+                        prev_char_boundary(&self.open_file_path, self.open_file_cursor);
+                    self.open_file_path.remove(self.open_file_cursor);
                 }
                 (KeyCode::Delete, _) if self.open_file_cursor < self.open_file_path.len() => {
                     self.open_file_path.remove(self.open_file_cursor);
                 }
                 (KeyCode::Left, _) if self.open_file_cursor > 0 => {
-                    self.open_file_cursor -= 1;
+                    self.open_file_cursor =
+                        prev_char_boundary(&self.open_file_path, self.open_file_cursor);
                 }
                 (KeyCode::Right, _) if self.open_file_cursor < self.open_file_path.len() => {
-                    self.open_file_cursor += 1;
+                    self.open_file_cursor =
+                        next_char_boundary(&self.open_file_path, self.open_file_cursor);
                 }
                 (KeyCode::Home, _) => {
                     self.open_file_cursor = 0;
@@ -1589,6 +1654,9 @@ impl App {
     }
 
     fn handle_preview_mode_event(&mut self, event: Event) -> miette::Result<()> {
+        // A resize may have left the offset past the end, which would swallow scrolling up.
+        self.clamp_preview_scroll();
+
         if let Event::Mouse(mouse_event) = event {
             match mouse_event.kind {
                 MouseEventKind::ScrollDown => {
@@ -2208,12 +2276,12 @@ impl App {
                 }
                 (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
                     self.search_query.insert(self.search_cursor, c);
-                    self.search_cursor += 1;
+                    self.search_cursor += c.len_utf8();
                     self.apply_incremental_search();
                 }
                 (KeyCode::Backspace, _) if self.search_cursor > 0 => {
-                    self.search_query.remove(self.search_cursor - 1);
-                    self.search_cursor -= 1;
+                    self.search_cursor = prev_char_boundary(&self.search_query, self.search_cursor);
+                    self.search_query.remove(self.search_cursor);
                     self.apply_incremental_search();
                 }
                 (KeyCode::Delete, _) if self.search_cursor < self.search_query.len() => {
@@ -2221,10 +2289,10 @@ impl App {
                     self.apply_incremental_search();
                 }
                 (KeyCode::Left, _) if self.search_cursor > 0 => {
-                    self.search_cursor -= 1;
+                    self.search_cursor = prev_char_boundary(&self.search_query, self.search_cursor);
                 }
                 (KeyCode::Right, _) if self.search_cursor < self.search_query.len() => {
-                    self.search_cursor += 1;
+                    self.search_cursor = next_char_boundary(&self.search_query, self.search_cursor);
                 }
                 (KeyCode::Home, _) => {
                     self.search_cursor = 0;
@@ -2453,20 +2521,23 @@ impl App {
                 }
                 (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
                     self.save_query_name.insert(self.save_query_cursor, c);
-                    self.save_query_cursor += 1;
+                    self.save_query_cursor += c.len_utf8();
                 }
                 (KeyCode::Backspace, _) if self.save_query_cursor > 0 => {
-                    self.save_query_name.remove(self.save_query_cursor - 1);
-                    self.save_query_cursor -= 1;
+                    self.save_query_cursor =
+                        prev_char_boundary(&self.save_query_name, self.save_query_cursor);
+                    self.save_query_name.remove(self.save_query_cursor);
                 }
                 (KeyCode::Delete, _) if self.save_query_cursor < self.save_query_name.len() => {
                     self.save_query_name.remove(self.save_query_cursor);
                 }
                 (KeyCode::Left, _) if self.save_query_cursor > 0 => {
-                    self.save_query_cursor -= 1;
+                    self.save_query_cursor =
+                        prev_char_boundary(&self.save_query_name, self.save_query_cursor);
                 }
                 (KeyCode::Right, _) if self.save_query_cursor < self.save_query_name.len() => {
-                    self.save_query_cursor += 1;
+                    self.save_query_cursor =
+                        next_char_boundary(&self.save_query_name, self.save_query_cursor);
                 }
                 (KeyCode::Home, _) => {
                     self.save_query_cursor = 0;
@@ -4401,5 +4472,123 @@ mod tests {
 
         app.last_exec = Instant::now() - app.debounce_duration;
         assert_eq!(app.wait_timeout(), Some(Duration::ZERO));
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        app.handle_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)))
+            .unwrap();
+    }
+
+    fn paste(app: &mut App, text: &str) {
+        app.handle_event(Event::Paste(text.to_string())).unwrap();
+    }
+
+    #[test]
+    fn test_paste_into_query_inserts_at_cursor_and_runs_once() {
+        let mut app = create_test_app();
+        app.exec_query();
+        app.set_query(".h | ".to_string());
+        app.set_mode(Mode::Query);
+        app.set_cursor_position(2);
+        app.history_position = Some(0);
+
+        paste(&mut app, "1\r\n| upcase()\r");
+
+        assert_eq!(app.query(), ".h1 | upcase() | ");
+        assert_eq!(app.cursor_position(), ".h1 | upcase()".len());
+        assert_eq!(app.mode(), Mode::Query);
+        assert_eq!(app.history_position, None);
+        assert!(app.query_pending);
+    }
+
+    #[test]
+    fn test_paste_into_search_jumps_to_the_match() {
+        let mut app = App::new("# One\n\n# Two\n\n# Three".to_string());
+        app.exec_query();
+        press(&mut app, KeyCode::Char('/'));
+        paste(&mut app, "Three");
+        assert_eq!(app.search_query(), "Three");
+        assert_eq!(app.search_cursor(), 5);
+        assert_eq!(app.selected_idx(), 2);
+    }
+
+    #[test]
+    fn test_paste_into_other_inputs() {
+        let mut app = create_test_app();
+        app.set_mode(Mode::OpenFile);
+        paste(&mut app, "docs/メモ.md\n");
+        assert_eq!(app.open_file_path(), "docs/メモ.md");
+        assert_eq!(app.open_file_cursor(), "docs/メモ.md".len());
+
+        app.set_mode(Mode::SaveQuery);
+        paste(&mut app, "headings");
+        assert_eq!(app.save_query_name(), "headings");
+        assert_eq!(app.save_query_cursor(), 8);
+
+        app.set_mode(Mode::CommandPalette);
+        app.palette_selected = 1;
+        paste(&mut app, "help");
+        assert_eq!(app.palette_query(), "help");
+        assert_eq!(app.palette_selected(), 0);
+    }
+
+    #[test]
+    fn test_paste_is_ignored_without_an_input() {
+        for mode in [
+            Mode::Normal,
+            Mode::Help,
+            Mode::TreeView,
+            Mode::Preview,
+            Mode::Favorites,
+        ] {
+            let mut app = create_test_app();
+            app.set_mode(mode);
+            paste(&mut app, "q");
+            assert_eq!(app.mode(), mode);
+            assert_eq!(app.query(), ".");
+            assert!(!app.should_quit);
+        }
+    }
+
+    #[test]
+    fn test_inputs_edit_multibyte_text() {
+        type Input = fn(&App) -> (&str, usize);
+        let inputs: [(Mode, Input); 5] = [
+            (Mode::Query, |a| (a.query(), a.cursor_position())),
+            (Mode::Search, |a| (a.search_query(), a.search_cursor())),
+            (Mode::OpenFile, |a| {
+                (a.open_file_path(), a.open_file_cursor())
+            }),
+            (Mode::SaveQuery, |a| {
+                (a.save_query_name(), a.save_query_cursor())
+            }),
+            (Mode::CommandPalette, |a| {
+                (a.palette_query(), a.palette_cursor())
+            }),
+        ];
+        for (mode, input) in inputs {
+            let mut app = create_test_app();
+            app.set_query(String::new());
+            app.set_mode(mode);
+            for c in "日本語".chars() {
+                press(&mut app, KeyCode::Char(c));
+            }
+            press(&mut app, KeyCode::Left);
+            press(&mut app, KeyCode::Backspace);
+            assert_eq!(input(&app), ("日語", 3));
+            press(&mut app, KeyCode::Right);
+            assert_eq!(input(&app), ("日語", 6));
+            press(&mut app, KeyCode::Home);
+            press(&mut app, KeyCode::Delete);
+            assert_eq!(input(&app), ("語", 0));
+        }
+    }
+
+    #[test]
+    fn test_resize_keeps_the_error_message() {
+        let mut app = create_test_app();
+        app.set_error_msg("boom".to_string());
+        app.handle_event(Event::Resize(80, 24)).unwrap();
+        assert_eq!(app.error_msg(), Some("boom"));
     }
 }

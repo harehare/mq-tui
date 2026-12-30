@@ -1,6 +1,6 @@
 use crossterm::{
     cursor::Show,
-    event::{DisableMouseCapture, EnableMouseCapture},
+    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -44,6 +44,8 @@ pub fn setup_terminal() -> miette::Result<(Terminal<CrosstermBackend<io::Stdout>
 
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture).into_diagnostic()?;
+    // Unsupported on the legacy Windows console, where pastes stay plain key events.
+    let _ = execute!(stdout, EnableBracketedPaste);
 
     let backend = CrosstermBackend::new(stdout);
     let terminal = Terminal::new(backend).into_diagnostic()?;
@@ -56,6 +58,7 @@ pub fn setup_terminal() -> miette::Result<(Terminal<CrosstermBackend<io::Stdout>
 fn restore_terminal() {
     if TERMINAL_ACTIVE.swap(false, Ordering::SeqCst) {
         let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), DisableBracketedPaste);
         let _ = execute!(
             io::stdout(),
             LeaveAlternateScreen,
@@ -96,6 +99,7 @@ mod tests {
             "{output:?}"
         );
         assert!(before.contains("\x1b[?1000l"), "{output:?}");
+        assert!(before.contains("\x1b[?2004l"), "{output:?}");
         assert!(before.contains("\x1b[?25h"), "{output:?}");
         assert!(!after.contains(LEAVE_ALTERNATE_SCREEN), "{output:?}");
         assert!(
