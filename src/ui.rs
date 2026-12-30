@@ -207,7 +207,7 @@ fn draw_command_palette(frame: &mut Frame, app: &App) {
     ]));
     frame.render_widget(query_line, chunks[0]);
     frame.set_cursor_position(Position::new(
-        chunks[0].x + 2 + app.palette_cursor() as u16,
+        chunks[0].x + 2 + cursor_column(app.palette_query(), app.palette_cursor()),
         chunks[0].y,
     ));
 
@@ -275,6 +275,11 @@ fn draw_tab_bar(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(tabs, area);
 }
 
+/// Display column of a byte offset; wide characters take two cells.
+fn cursor_column(text: &str, cursor: usize) -> u16 {
+    text.get(..cursor).unwrap_or(text).width() as u16
+}
+
 /// Draw the path input box used in Mode::OpenFile
 fn draw_open_file_input(frame: &mut Frame, app: &App, area: Rect) {
     let open_file_block = Block::default()
@@ -288,7 +293,7 @@ fn draw_open_file_input(frame: &mut Frame, app: &App, area: Rect) {
 
     frame.render_widget(open_file_text, area);
 
-    let cursor_x = app.open_file_cursor() as u16 + 1; // +1 for block border
+    let cursor_x = cursor_column(app.open_file_path(), app.open_file_cursor()) + 1; // +1 for block border
     frame.set_cursor_position(Position::new(
         area.x + cursor_x,
         area.y + 1, // +1 for block border
@@ -306,7 +311,7 @@ fn draw_search_input(frame: &mut Frame, app: &App, area: Rect) {
 
     frame.render_widget(text, area);
 
-    let cursor_x = app.search_cursor() as u16 + 1;
+    let cursor_x = cursor_column(app.search_query(), app.search_cursor()) + 1;
     frame.set_cursor_position(Position::new(area.x + cursor_x, area.y + 1));
 }
 
@@ -324,7 +329,7 @@ fn draw_save_query_input(frame: &mut Frame, app: &App, area: Rect) {
 
     frame.render_widget(text, area);
 
-    let cursor_x = app.save_query_cursor() as u16 + 1;
+    let cursor_x = cursor_column(app.save_query_name(), app.save_query_cursor()) + 1;
     frame.set_cursor_position(Position::new(area.x + cursor_x, area.y + 1));
 }
 
@@ -568,7 +573,7 @@ fn draw_query_input(frame: &mut Frame, app: &App, area: Rect) {
 
     frame.render_widget(query_text, area);
 
-    let cursor_x = app.cursor_position() as u16 + 1; // +1 for block border
+    let cursor_x = cursor_column(app.query(), app.cursor_position()) + 1; // +1 for block border
     frame.set_cursor_position(Position::new(
         area.x + cursor_x,
         area.y + 1, // +1 for block border
@@ -1909,5 +1914,49 @@ mod tests {
         assert!(!is_markdown_header(""));
         assert!(!is_markdown_header("   "));
         assert!(!is_markdown_header("Regular text # with hash"));
+    }
+
+    #[test]
+    fn test_cursor_column_counts_wide_characters() {
+        assert_eq!(cursor_column("a日本", 4), 3);
+        assert_eq!(cursor_column("abc", 3), 3);
+    }
+
+    #[test]
+    fn test_resize_updates_preview_scrolling() {
+        use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+        let content = (0..60).map(|n| format!("- line {n}")).join("\n");
+        let mut app = App::new(content);
+        app.set_mode(Mode::Preview);
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        let press = |app: &mut App, c| {
+            app.handle_event(Event::Key(KeyEvent::new(
+                KeyCode::Char(c),
+                KeyModifiers::NONE,
+            )))
+            .unwrap();
+        };
+        let screen = |terminal: &Terminal<TestBackend>| {
+            let buffer = terminal.backend().buffer();
+            buffer.content().iter().map(|c| c.symbol()).join("")
+        };
+
+        terminal.draw(|frame| draw_ui(frame, &app)).unwrap();
+        press(&mut app, 'G');
+        let small_bottom = app.preview_scroll();
+
+        for (width, height) in [(80, 40), (60, 12), (80, 40)] {
+            terminal.backend_mut().resize(width, height);
+            app.handle_event(Event::Resize(width, height)).unwrap();
+            terminal.draw(|frame| draw_ui(frame, &app)).unwrap();
+            assert_eq!(terminal.backend().buffer().area.height, height);
+        }
+        assert!(screen(&terminal).contains("line 59"));
+
+        press(&mut app, 'k');
+        terminal.draw(|frame| draw_ui(frame, &app)).unwrap();
+        assert!(app.preview_scroll() < small_bottom);
+        assert!(!screen(&terminal).contains("line 59"));
     }
 }
